@@ -85,7 +85,7 @@ function validate(data) {
     name: String(d.name || '単語帳'),
     createdAt: d.createdAt || Date.now(),
     words: (Array.isArray(d.words) ? d.words : [])
-      .map((w) => ({ id: String(w.id || uid()), ...cleanEntry(w), createdAt: w.createdAt || Date.now() }))
+      .map((w) => ({ id: String(w.id || uid()), ...cleanEntry(w), createdAt: w.createdAt || Date.now(), ...(w.updatedAt ? { updatedAt: w.updatedAt } : {}) }))
       .filter((w) => w.term && w.meaning),
   }));
   return out;
@@ -223,7 +223,7 @@ export class Store {
     if (!word) return;
     const next = cleanEntry({ ...word, ...patch });
     if (!next.term || !next.meaning) return;
-    Object.assign(word, next);
+    Object.assign(word, next, { updatedAt: Date.now() });
     this.save();
   }
 
@@ -297,6 +297,70 @@ export class Store {
     this.reindex();
     this.save();
     return { decks: this.data.decks.length, words: this.index.size };
+  }
+
+  /**
+   * ほかの端末の同期ファイルを、いまのデータに統合する（置き換えない）。
+   * ・単語帳は同じもの（id、なければ名前）にまとめ、ない単語だけ足す（同じ単語は見出し語で判定）
+   * ・単語の中身は、あとから編集したほうを使う
+   * ・学習記録は、単語ごとに最後に答えたほうを使う
+   * ・日ごとの記録は、多いほうの回数と、両方の単語をあわせたものにする
+   */
+  mergeBackup(text) {
+    const incoming = validate(typeof text === 'string' ? JSON.parse(text) : text);
+    const remap = new Map(); // 取り込む側の単語 id → こちらの単語 id
+    let newDecks = 0;
+    let newWords = 0;
+    for (const deck of incoming.decks) {
+      let local = this.deck(deck.id) || this.data.decks.find((d) => d.name === deck.name);
+      if (!local) {
+        local = { id: deck.id, name: deck.name, createdAt: deck.createdAt, words: [] };
+        this.data.decks.push(local);
+        newDecks += 1;
+      }
+      const byTerm = new Map(local.words.map((w) => [normalizeText(w.term), w]));
+      const byId = new Map(local.words.map((w) => [w.id, w]));
+      for (const word of deck.words) {
+        const mine = byId.get(word.id) || byTerm.get(normalizeText(word.term));
+        if (mine) {
+          remap.set(word.id, mine.id);
+          if ((word.updatedAt || 0) > (mine.updatedAt || 0)) Object.assign(mine, cleanEntry(word), { updatedAt: word.updatedAt });
+          continue;
+        }
+        const copy = { ...word, id: this.index.has(word.id) ? uid() + newWords.toString(36) : word.id };
+        local.words.push(copy);
+        this.index.set(copy.id, { word: copy, deck: local });
+        byTerm.set(normalizeText(copy.term), copy);
+        remap.set(word.id, copy.id);
+        newWords += 1;
+      }
+    }
+    for (const [id, st] of Object.entries(incoming.stats)) {
+      const to = remap.get(id);
+      if (!to) continue;
+      const mine = this.data.stats[to];
+      if (!mine || (st.last || 0) > (mine.last || 0)) {
+        const conf = {};
+        for (const [other, n] of Object.entries(st.conf || {})) if (remap.has(other)) conf[remap.get(other)] = n;
+        this.data.stats[to] = { ...st, conf };
+      }
+    }
+    const ids = (list) => (list || []).map((id) => remap.get(id) || id);
+    for (const [key, day] of Object.entries(incoming.daily)) {
+      const mine = this.data.daily[key];
+      if (!mine) {
+        this.data.daily[key] = { ...day, u: ids(day.u), m: ids(day.m) };
+        continue;
+      }
+      mine.a = Math.max(mine.a || 0, day.a || 0);
+      mine.c = Math.max(mine.c || 0, day.c || 0);
+      mine.g = Math.max(mine.g || 0, day.g || 0);
+      mine.u = [...new Set([...(mine.u || []), ...ids(day.u)])];
+      mine.m = [...new Set([...(mine.m || []), ...ids(day.m)])];
+    }
+    this.reindex();
+    this.save();
+    return { newDecks, newWords, decks: this.data.decks.length, words: this.index.size };
   }
 
   exportDeckCSV(deckId) {

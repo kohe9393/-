@@ -5,7 +5,7 @@ import { decodeBytes } from '../parser.js';
 import { canSpeak } from '../speech.js';
 import { topbar } from './common.js';
 
-export const APP_VERSION = '2.1.2';
+export const APP_VERSION = '2.2.0';
 
 export function render(ctx) {
   const { store, go, applyTheme } = ctx;
@@ -100,6 +100,25 @@ export function render(ctx) {
     ),
   );
 
+  const sync = el(
+    'section',
+    { class: 'section' },
+    el('div', { class: 'section-head' }, el('h2', {}, 'ほかの端末と同期')),
+    el(
+      'div',
+      { class: 'card card-pad section' },
+      el('p', { class: 'small' }, el('b', {}, '1. この端末で：'), '「同期ファイルを保存」→「"ファイル"に保存」→ iCloud Drive を選んで保存'),
+      el('p', { class: 'small' }, el('b', {}, '2. ほかの端末で：'), '「同期ファイルを読み込む」→ iCloud Drive のファイルを選ぶ'),
+      el('p', { class: 'small muted' }, '読み込むと、いまのデータに足し合わせます（消えません）。単語帳・単語・学習記録は新しいほうが残ります。使う端末を替えるたびに、同じ手順で行き来させてください。'),
+      el(
+        'div',
+        { class: 'btn-row' },
+        el('button', { class: 'btn btn-primary', onclick: () => shareSync(store) }, el('span', { html: icons.upload }), '同期ファイルを保存'),
+        el('button', { class: 'btn', onclick: () => importSync(store, go) }, el('span', { html: icons.download }), '同期ファイルを読み込む'),
+      ),
+    ),
+  );
+
   const wordCount = store.words('all').length;
   const data = el(
     'section',
@@ -166,7 +185,7 @@ export function render(ctx) {
     ),
   );
 
-  return { el: el('div', { class: 'page' }, topbar('設定', { back: () => go('home') }), study, look, data, about) };
+  return { el: el('div', { class: 'page' }, topbar('設定', { back: () => go('home') }), study, look, sync, data, about) };
 }
 
 /** テキストを「コピー」または「ファイルに保存」で持ち出すシート */
@@ -270,4 +289,37 @@ async function forceUpdate() {
     /* 対応していない環境ではそのまま読み直す */
   }
   location.reload();
+}
+
+/** 同期ファイルを共有シートで保存（iPhone なら「"ファイル"に保存」で iCloud Drive へ） */
+async function shareSync(store) {
+  const name = `mekuru-sync-${dayKey()}.json`;
+  const text = store.exportBackup();
+  try {
+    const file = new File([text], name, { type: 'application/json' });
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'めくる単語帳の同期ファイル' });
+      return;
+    }
+  } catch (e) {
+    if (e?.name === 'AbortError') return; // 共有シートを閉じただけ
+  }
+  // 共有シートが使えない環境では、ファイル保存かコピーで
+  exportSheet({ title: '同期ファイルを保存', text, filename: name, type: 'application/json' });
+}
+
+function importSync(store, go) {
+  const input = el('input', { type: 'file', accept: '.json,application/json,text/plain' });
+  input.addEventListener('change', async () => {
+    const f = input.files?.[0];
+    if (!f) return;
+    try {
+      const r = store.mergeBackup(decodeBytes(new Uint8Array(await f.arrayBuffer())));
+      toast(r.newWords || r.newDecks ? `単語${r.newWords}語を追加し、学習記録を統合しました` : '学習記録を統合しました（新しい単語はありません）');
+      go('home');
+    } catch {
+      toast('同期ファイルとして読み取れませんでした。めくる単語帳で保存したファイルを選んでください');
+    }
+  });
+  input.click();
 }

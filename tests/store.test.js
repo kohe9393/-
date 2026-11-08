@@ -179,3 +179,53 @@ test('壊れた保存データは無視、保存に失敗したら lastSaveOk �
   store.createDeck('d', [{ term: 'a', meaning: 'b' }]);
   assert.equal(store.lastSaveOk, false);
 });
+
+test('同期：ほかの端末のデータを統合（足りない単語・新しい記録・日ごとの記録）', () => {
+  const T1 = new Date(2026, 8, 10, 12).getTime();
+  const right = (now) => ({ correct: true, confidence: 'high', ms: 1800, now });
+  const wrong = (now) => ({ correct: false, confidence: 'mid', ms: 1200, now });
+
+  // 端末A：単語帳を作って学習
+  const a = new Store(fakeStorage());
+  const { deck } = a.createDeck('ピナクル', [
+    { term: 'apple', meaning: 'りんご' },
+    { term: 'run', meaning: '走る' },
+  ]);
+  const [apple, run] = a.words(deck.id);
+  a.record(apple.id, right(T1));
+
+  // 端末B：Aの同期ファイルを読み込んで、続きを学習し、単語を足す
+  const b = new Store(fakeStorage());
+  assert.deepEqual(b.mergeBackup(a.exportBackup()), { newDecks: 1, newWords: 2, decks: 1, words: 2 });
+  b.record(run.id, wrong(T1 + 1000));
+  b.addEntries(deck.id, [{ term: 'set', meaning: '置く' }]);
+  b.updateWord(apple.id, { meaning: 'りんご（果物）' });
+
+  // Aに戻して統合
+  const r = a.mergeBackup(b.exportBackup());
+  assert.equal(r.newWords, 1);
+  assert.deepEqual(a.words(deck.id).map((w) => w.term), ['apple', 'run', 'set']);
+  assert.equal(a.word(apple.id).meaning, 'りんご（果物）');
+  assert.equal(a.state(run.id).weak, 'miss');
+  assert.equal(a.state(apple.id).seen, 1);
+  const day = a.data.daily[dayKey(T1)];
+  assert.equal(day.a, 2); // Bはappleの記録を受け取ったうえでrunに答えている
+  assert.deepEqual([...day.u].sort(), [apple.id, run.id].sort());
+
+  // 同じファイルをもう一度読んでも増えない
+  assert.equal(a.mergeBackup(b.exportBackup()).newWords, 0);
+});
+
+test('同期：別々に同じ単語帳を作っていても、名前と見出し語でまとめる', () => {
+  const a = new Store(fakeStorage());
+  a.createDeck('ピナクル', [{ term: 'apple', meaning: 'りんご' }]);
+  const b = new Store(fakeStorage());
+  const { deck } = b.createDeck('ピナクル', [
+    { term: 'Apple', meaning: 'りんご' },
+    { term: 'run', meaning: '走る' },
+  ]);
+  b.record(b.words(deck.id)[0].id, { correct: true, confidence: 'high', ms: 1800 });
+  const r = a.mergeBackup(b.exportBackup());
+  assert.deepEqual(r, { newDecks: 0, newWords: 1, decks: 1, words: 2 });
+  assert.equal(a.state(a.words('all')[0].id).seen, 1);
+});
