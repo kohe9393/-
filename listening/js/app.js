@@ -4,6 +4,7 @@ import { toast } from '../../js/ui.js';
 import { el } from '../../js/util.js';
 import { Player } from './player.js';
 import { Store } from './store.js';
+import { Sync } from './sync.js';
 import * as home from './views/home.js';
 import * as sources from './views/sources.js';
 import * as importer from './views/import.js';
@@ -19,7 +20,11 @@ const viewRoot = document.getElementById('view');
 const player = new Player();
 player.onError = () => toast('音声を再生できませんでした。もう一度押してください');
 let store;
+let sync;
 let current = null;
+
+// 自動取り込みで音源が増えたとき、描き直してよい画面（問題を解いている途中などは触らない）
+const LIVE = ['home', 'sources'];
 
 function go(name, params = {}) {
   try {
@@ -28,9 +33,9 @@ function go(name, params = {}) {
     /* 前の画面の後片付けに失敗しても進める */
   }
   player.stop();
-  const ctx = { store, player, go, params, refresh: () => go(name, params) };
+  const ctx = { store, sync, player, go, params, refresh: () => go(name, params) };
   const out = VIEWS[name].render(ctx);
-  current = { name, cleanup: out.cleanup };
+  current = { name, params, cleanup: out.cleanup, onSync: out.onSync };
   document.documentElement.dataset.mode = name === 'home' ? 'browse' : 'study';
   viewRoot.replaceChildren(out.el);
   viewRoot.scrollTop = 0;
@@ -48,7 +53,19 @@ async function boot() {
   store.onError = () => toast('端末に保存できませんでした。空き容量を確認してください');
   // 容量が足りないときに、音声がブラウザに消されないように頼んでおく
   navigator.storage?.persist?.().catch(() => {});
+  sync = new Sync(store);
+  sync.onChange = () => current?.onSync?.();
+  sync.onSaved = (id) => {
+    if (!LIVE.includes(current?.name)) return;
+    player.unload(id);
+    const top = viewRoot.scrollTop;
+    go(current.name, current.params);
+    viewRoot.scrollTop = top;
+  };
   go('home');
+  sync.auto();
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && sync.auto());
+  window.addEventListener('online', () => sync.auto());
 }
 
 boot();

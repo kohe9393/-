@@ -2,7 +2,7 @@
 // ファイルを変更したら CACHE の番号を上げると、次回起動時に新しい版へ入れ替わる。
 // 音声と学習記録は IndexedDB にあり、ここでは扱わない。
 
-const CACHE = 'kiku-v1';
+const CACHE = 'kiku-v2';
 
 const ASSETS = [
   './',
@@ -21,6 +21,7 @@ const ASSETS = [
   './js/review.js',
   './js/script.js',
   './js/store.js',
+  './js/sync.js',
   './js/views/common.js',
   './js/views/dictation.js',
   './js/views/home.js',
@@ -29,6 +30,7 @@ const ASSETS = [
   './js/views/listen.js',
   './js/views/mark.js',
   './js/views/solve.js',
+  './js/views/sync.js',
   './js/views/sources.js',
   './js/views/weak.js',
   // めくる単語帳と共通の部品

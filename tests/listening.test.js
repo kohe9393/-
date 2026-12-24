@@ -7,6 +7,7 @@ import { canonical, grade, pickBlanks, sameWord, tokenize } from '../listening/j
 import { isDue, missedWords, record } from '../listening/js/review.js';
 import { buildPack, hasAnswers, isMarked, normalizeSet, questionGroups, readPack } from '../listening/js/pack.js';
 import { firstUnmarked, markSteps, setMark } from '../listening/js/marks.js';
+import { Sync, cleanRepo, defaultRepo, pending } from '../listening/js/sync.js';
 
 // 例文はすべてこのテストのために作ったもの（過去問の文は入れない）
 const APP = `# 第3問 問12
@@ -165,6 +166,66 @@ test('取り込み用ファイル：書き出して読み戻せる。壊れた�
 test('共通の選択肢を使う設問はまとめる', () => {
   const g = questionGroups([{ no: 27 }, { no: 28, group: 'a' }, { no: 29, group: 'a' }]);
   assert.deepEqual(g.map((x) => x.questions.map((q) => q.no)), [[27], [28, 29]]);
+});
+
+test('自動取り込み：置き場所の書き方と、受け取る順番', () => {
+  assert.equal(defaultRepo('Taro-1.github.io'), 'Taro-1/kiku-packs');
+  assert.equal(defaultRepo('localhost'), '');
+  assert.equal(cleanRepo(' https://github.com/a/b.c.git '), 'a/b.c');
+  assert.equal(cleanRepo('a/b'), 'a/b');
+  for (const bad of ['', 'a', 'a/b/c', 'https://example.com/a/b', 'a/b?x=1']) assert.equal(cleanRepo(bad), '');
+  const f = (name, sha = '1') => ({ name, path: name, sha });
+  const files = [f('2023-2.kiku'), f('2025-2.kiku'), f('2025-1.kiku'), f('2024-1.kiku', '2')];
+  const got = { '2025-2.kiku': { sha: '1', id: 'x' }, '2024-1.kiku': { sha: '1', id: 'y' } };
+  assert.deepEqual(pending(files, got, () => true).map((x) => x.name), ['2025-1.kiku', '2024-1.kiku', '2023-2.kiku']);
+  // 端末から消したものは、自分で頼んだときだけ取り直す
+  assert.ok(!pending(files, got, () => false).some((x) => x.name === '2025-2.kiku'));
+  assert.ok(pending(files, got, () => false, true).some((x) => x.name === '2025-2.kiku'));
+});
+
+test('自動取り込み：受け取り・失敗・解除', async (t) => {
+  const item = { sentences: [{ en: 'Hi.', start: 0, end: 1 }] };
+  const pack = (id) => buildPack({ set: { id, name: id, items: [item] } }, new Uint8Array([1, 2]));
+  const blobs = { a: pack('one'), b: new Blob(['not a pack']), c: pack('three') };
+  let files = [{ type: 'file', name: '2025.kiku', path: '2025.kiku', sha: 'a' }, { type: 'file', name: '2024.kiku', path: '2024.kiku', sha: 'b' }, { type: 'file', name: 'README.md', path: 'README.md', sha: 'r' }, { type: 'file', name: '2023.kiku', path: '2023.kiku', sha: 'c' }];
+  const asked = [];
+  let hook = () => {};
+  const real = globalThis.fetch;
+  t.after(() => (globalThis.fetch = real));
+  globalThis.fetch = async (url, { headers }) => {
+    const path = url.replace('https://api.github.com/repos/me/packs/', '');
+    asked.push(path);
+    hook(path);
+    if (headers.Authorization !== 'Bearer good') return new Response('{}', { status: 401 });
+    return path === 'contents' ? Response.json(files) : new Response(blobs[path.split('/').pop()]);
+  };
+  const store = {
+    settings: { sync: null },
+    sets: new Map(),
+    set: (id) => store.sets.get(id) || null,
+    setSetting: (k, v) => (store.settings[k] = v),
+    saveSet: async (set) => (store.sets.set(set.id, set), set),
+  };
+  const sync = new Sync(store);
+  await assert.rejects(sync.connect('me/packs', 'bad'), /鍵が正しくない/);
+  assert.equal(store.settings.sync, null);
+  await sync.connect('me/packs', 'good');
+  // 同時に呼んでも1回だけ動く。読めないファイルがあっても残りは受け取る
+  assert.deepEqual(await Promise.all([sync.run(), sync.run()]), [2, 2]);
+  assert.deepEqual([...store.sets.keys()], ['one', 'three']);
+  assert.match(sync.state.error, /2024\.kiku/);
+  asked.length = 0;
+  assert.equal(await sync.run(), 0);
+  assert.deepEqual(asked, ['contents']);
+  // 中身が差し替わったら取り直す
+  blobs.d = pack('one');
+  files = files.map((f) => (f.sha === 'a' ? { ...f, sha: 'd' } : f));
+  assert.equal(await sync.run(), 1);
+  // 受け取っている途中で解除したら、鍵は残らない
+  files = [{ ...files[0], sha: 'a' }];
+  hook = (path) => path !== 'contents' && sync.disconnect();
+  await sync.run();
+  assert.equal(store.settings.sync, null);
 });
 
 test('Service Worker：リスニングの全ファイルをキャッシュし、互いのキャッシュを消さない', () => {

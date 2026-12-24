@@ -4,6 +4,7 @@ import { toast } from '../../../js/ui.js';
 import { parseScript, summarize } from '../script.js';
 import { isMarked, readPack } from '../pack.js';
 import { header } from './common.js';
+import { syncCard } from './sync.js';
 
 const SAMPLE = `# 第3問 問1
 場面: 友人同士が話しています。
@@ -107,11 +108,14 @@ export function render(ctx) {
   }
 
   update();
+  const auto = syncCard(ctx);
   return {
+    onSync: auto.update,
     el: el(
       'div',
       { class: 'page' },
       header('音源を追加', { onBack: () => go(store.sets.length ? 'sources' : 'home') }),
+      auto.el,
       el('section', { class: 'card card-pad section' }, el('h2', { class: 'k-label' }, '取り込み用ファイルがある'), fileDrop({ label: '取り込み用ファイルを選ぶ', onFile: onPack }), packNote),
       el(
         'section',
