@@ -197,7 +197,7 @@ test('自動取り込み：受け取り・失敗・解除', async (t) => {
     asked.push(path);
     hook(path);
     if (headers.Authorization !== 'Bearer good') return new Response('{}', { status: 401 });
-    return path === 'contents/' ? Response.json(files) : new Response(blobs[path.split('/').pop()]);
+    return path === 'contents' ? Response.json(files) : new Response(blobs[path.split('/').pop()]);
   };
   const store = {
     settings: { sync: null },
@@ -216,14 +216,14 @@ test('自動取り込み：受け取り・失敗・解除', async (t) => {
   assert.match(sync.state.error, /2024\.kiku/);
   asked.length = 0;
   assert.equal(await sync.run(), 0);
-  assert.deepEqual(asked, ['contents/']);
+  assert.deepEqual(asked, ['contents']);
   // 中身が差し替わったら取り直す
   blobs.d = pack('one');
   files = files.map((f) => (f.sha === 'a' ? { ...f, sha: 'd' } : f));
   assert.equal(await sync.run(), 1);
   // 受け取っている途中で解除したら、鍵は残らない
   files = [{ ...files[0], sha: 'a' }];
-  hook = (path) => path !== 'contents/' && sync.disconnect();
+  hook = (path) => path !== 'contents' && sync.disconnect();
   await sync.run();
   assert.equal(store.settings.sync, null);
 });

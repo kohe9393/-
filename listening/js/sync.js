@@ -83,7 +83,7 @@ export class Sync {
   }
 
   async list(cfg) {
-    const files = await (await get(cfg, 'contents/')).json();
+    const files = await (await get(cfg, 'contents')).json();
     if (!Array.isArray(files)) throw new SyncError('置き場所の中身を読み取れませんでした');
     return files.filter((f) => f.type === 'file' && /\.kiku$/i.test(f.name));
   }
