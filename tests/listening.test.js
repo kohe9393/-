@@ -1,0 +1,187 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { parseScript, splitSentences, summarize } from '../listening/js/script.js';
+import { canonical, grade, pickBlanks, sameWord, tokenize } from '../listening/js/dictation.js';
+import { isDue, missedWords, record } from '../listening/js/review.js';
+import { buildPack, hasAnswers, isMarked, normalizeSet, questionGroups, readPack } from '../listening/js/pack.js';
+import { firstUnmarked, markSteps, setMark } from '../listening/js/marks.js';
+
+// 例文はすべてこのテストのために作ったもの（過去問の文は入れない）
+const APP = `# 第3問 問12
+場面: 友人同士が話しています。
+W: Did you pick up the tickets?
+訳: チケットは受け取った？
+M: I would have, but the office
+   was closed. I'll go tomorrow.
+訳: そうするつもりだったけど、閉まっていたんだ。明日行くよ。
+Q: What did the man do?
+1) He found the office closed.
+2) He bought the tickets.
+答: ①
+# 第2問 問9
+M: Where is the clock?
+Q: Which picture shows the room?
+答: 3`;
+
+const EXAM = ` ○音声確認
+M: This part is only for the volume check.
+ 第１問 音声は２回流れます。
+Question No. 1
+
+W: The cat is asleep. Please be quiet now.
+
+  これで第１問は終わりです。
+                       2
+ 第４問 話を聞きなさい。
+Questions No. 18 to 21
+First you walk to the river and
+cross the bridge. Then turn left.
+
+                       3
+After that you can see the shop.
+  第５問 次に進みます。
+Question No. 32
+Student A:
+The shop is near the river.
+Student B:
+Nobody crosses the bridge.
+  これで終わりです。
+Question No. 26
+①    I like the garden. It is quiet
+     in the morning.
+②    I like the roof.`;
+
+test('アプリの書式：設問・選択肢・正解・訳を読み取る', () => {
+  const [a, b] = parseScript(APP);
+  assert.equal(a.part, 3);
+  assert.equal(a.plays, 1);
+  assert.equal(a.scene, '友人同士が話しています。');
+  assert.deepEqual(a.sentences.map((s) => [s.sp, s.en, s.ja]), [
+    ['W', 'Did you pick up the tickets?', 'チケットは受け取った？'],
+    ['M', 'I would have, but the office was closed.', 'そうするつもりだったけど、閉まっていたんだ。'],
+    ['M', "I'll go tomorrow.", '明日行くよ。'],
+  ]);
+  assert.equal(a.questions[0].prompt, 'What did the man do?');
+  assert.equal(a.questions[0].answer, 1);
+  assert.equal(a.questions[0].choices.length, 2);
+  // 第2問の問いは音声で流れるので、文として扱い、画面には出さない
+  assert.equal(b.plays, 2);
+  assert.equal(b.sentences.at(-1).sp, 'Q');
+  assert.equal(b.questions[0].prompt, '');
+  assert.equal(b.questions[0].choices.length, 4);
+});
+
+test('試験のスクリプト：指示文とページ番号を読み飛ばす', () => {
+  const items = parseScript(EXAM);
+  assert.deepEqual(items.map((i) => [i.label, i.part, i.id]), [
+    ['問1', 1, 'q1'],
+    ['問18〜21', 4, 'q18-19-20-21'],
+    ['問32', 5, 'q32'],
+    ['問26', 5, 'q26'],
+  ]);
+  assert.deepEqual(items[1].sentences.map((s) => s.en), ['First you walk to the river and cross the bridge.', 'Then turn left.', 'After that you can see the shop.']);
+  assert.deepEqual(items[2].sentences.map((s) => s.sp), ['Student A', 'Student B']);
+  assert.deepEqual(items[3].sentences.map((s) => s.sp), ['①', '①', '②']);
+  assert.equal(summarize(items).sentences, 10);
+});
+
+test('文の分割：短い返事は隣とまとめ、略語では切らない', () => {
+  assert.deepEqual(splitSentences('OK. You need this form. Thanks!'), ['OK. You need this form. Thanks!']);
+  assert.deepEqual(splitSentences('Mr. Hill called at 5:30. Can you call him back?'), ['Mr. Hill called at 5:30.', 'Can you call him back?']);
+  assert.deepEqual(splitSentences('Why?'), ['Why?']);
+});
+
+test('採点：表記の違いは許し、別の語は許さない', () => {
+  assert.ok(sameWord('Office', 'office'));
+  assert.ok(sameWord('don’t', "don't"));
+  assert.ok(sameWord("don't", 'dont'));
+  assert.ok(!sameWord("we're", 'were'));
+  assert.ok(!sameWord('have', 'of'));
+  assert.ok(!sameWord('have', ''));
+  assert.ok(sameWord('30', 'thirty'));
+  assert.ok(sameWord('7:00', 'seven'));
+  assert.ok(sameWord('5:30', 'five thirty'));
+  assert.equal(canonical('twenty-five'), '25');
+  assert.ok(sameWord('on-demand', 'on demand'));
+});
+
+test('空欄：量を守り、前に聞き逃した語は必ず入れ、人名は避ける', () => {
+  const t = tokenize('I would have asked Jessica about the tickets, but the office was closed.');
+  assert.equal(t.map((x) => x.text).join(''), 'I would have asked Jessica about the tickets, but the office was closed.');
+  const words = t.filter((x) => x.word).length;
+  assert.equal(pickBlanks(t, 'all').size, words);
+  for (let seed = 1; seed < 30; seed++) {
+    const picked = [...pickBlanks(t, 'few', { must: ['closed'], seed })].map((i) => t[i].text);
+    assert.equal(picked.length, Math.round(words * 0.25));
+    assert.ok(picked.includes('closed'));
+    assert.ok(!picked.includes('Jessica'));
+  }
+  const blanks = new Set([2, 4]);
+  const g = grade(t, blanks, { 2: 'would', 4: 'of' });
+  assert.deepEqual([g.correct, g.total, g.ok, g.missed], [1, 2, false, ['have']]);
+});
+
+test('復習：翌日→3→7→15日、別々の日に2回で卒業', () => {
+  const day = (n) => new Date(2027, 0, 1 + n, 12).getTime();
+  assert.equal(record(null, { ok: true, now: day(0) }).due, 0); // 聞き取れた文は復習に入れない
+  let s = record(null, { ok: false, missed: ['have'], now: day(0) });
+  assert.ok(s.weak && !isDue(s, day(0)) && isDue(s, day(1)));
+  s = record(s, { ok: true, now: day(0) }); // 同じ日の解き直し
+  assert.ok(s.weak && s.run === 0 && isDue(s, day(1)));
+  s = record(s, { ok: true, now: day(1) });
+  assert.ok(s.weak && !isDue(s, day(3)) && isDue(s, day(4)));
+  s = record(s, { ok: true, now: day(4) });
+  assert.ok(!s.weak && isDue(s, day(11)) && !isDue(s, day(10)));
+  s = record(s, { ok: true, now: day(11) });
+  assert.ok(isDue(s, day(26)) && !isDue(s, day(25)));
+  s = record(s, { ok: true, now: day(26) });
+  assert.equal(s.due, 0);
+  assert.deepEqual(missedWords([s, { miss: { of: 3 } }]), [['of', 3], ['have', 1]]);
+});
+
+test('取り込み用ファイル：書き出して読み戻せる。壊れたものは断る', async () => {
+  const items = parseScript(APP);
+  const steps = markSteps(items);
+  assert.equal(steps.length, 3 + 1 + 2 + 1);
+  steps.forEach((s, i) => setMark(items, s, i * 2));
+  assert.equal(firstUnmarked(items), steps.length);
+  assert.ok(items.every(isMarked) && items.every(hasAnswers));
+  assert.deepEqual([items[0].sentences[0].start, items[0].sentences[0].end, items[0].sentences[2].end], [0, 2, 6]);
+  const audio = new Uint8Array([1, 2, 3, 250]);
+  const blob = buildPack({ set: { id: 'a', name: '模試', items } }, audio);
+  const got = await readPack(blob);
+  assert.equal(got.set.name, '模試');
+  assert.deepEqual(got.set.items[0].sentences[1], items[0].sentences[1]);
+  assert.deepEqual([...new Uint8Array(got.audio)], [1, 2, 3, 250]);
+  assert.equal((await readPack(buildPack({ set: { items } }))).audio, null);
+  assert.equal(await readPack(new Blob(['ID3 this is an mp3 file'])), null);
+  await assert.rejects(readPack(blob.slice(0, 40)));
+  assert.throws(() => normalizeSet({ items: [] }));
+  assert.equal(normalizeSet({ items: [{ sentences: [{ en: 'Hi.' }], image: 'https://example.com/x.png' }] }).items[0].image, '');
+});
+
+test('共通の選択肢を使う設問はまとめる', () => {
+  const g = questionGroups([{ no: 27 }, { no: 28, group: 'a' }, { no: 29, group: 'a' }]);
+  assert.deepEqual(g.map((x) => x.questions.map((q) => q.no)), [[27], [28, 29]]);
+});
+
+test('Service Worker：リスニングの全ファイルをキャッシュし、互いのキャッシュを消さない', () => {
+  const root = new URL('..', import.meta.url).pathname;
+  const dir = join(root, 'listening');
+  const walk = (d) => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]));
+  const sw = readFileSync(join(dir, 'sw.js'), 'utf8');
+  for (const p of [...walk(join(dir, 'js')), ...walk(join(dir, 'css'))]) assert.ok(sw.includes(`'./${relative(dir, p)}'`), `${p} が ASSETS にありません`);
+  for (const [, p] of sw.matchAll(/'(\.\.?\/[^']+\.\w+)'/g)) assert.ok(existsSync(join(dir, p)), `${p} がありません`);
+  // 共通部品（../js）の読み込み先も漏れなく入っている
+  for (const p of walk(join(dir, 'js'))) {
+    for (const [, spec] of readFileSync(p, 'utf8').matchAll(/from '([^']+)'/g)) {
+      const abs = join(p, '..', spec);
+      const rel = relative(dir, abs);
+      assert.ok(sw.includes(`'${rel.startsWith('.') ? rel : `./${rel}`}'`), `${rel} が ASSETS にありません`);
+    }
+  }
+  assert.match(sw, /startsWith\('kiku-'\)/);
+  assert.match(readFileSync(join(root, 'sw.js'), 'utf8'), /startsWith\('mekuru-'\)/);
+});
