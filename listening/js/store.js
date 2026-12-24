@@ -5,7 +5,7 @@ import { hasAnswers, isMarked } from './pack.js';
 import { newSentence, record, isDue } from './review.js';
 
 const DB = 'kiku';
-export const DEFAULTS = { goal: 20, rate: 1, level: 'many', showScript: true, showJa: false, setId: '', hintClosed: false };
+export const DEFAULTS = { goal: 20, rate: 1, level: 'many', showScript: true, showJa: false, setId: '', hintClosed: false, sync: null };
 
 const wait = (req) =>
   new Promise((resolve, reject) => {

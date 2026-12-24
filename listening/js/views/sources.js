@@ -4,14 +4,18 @@ import { confirmDialog, openSheet, promptDialog, toast } from '../../../js/ui.js
 import { buildPack, isMarked } from '../pack.js';
 import { audioRecord, fileDrop } from './import.js';
 import { header } from './common.js';
+import { syncLine } from './sync.js';
 
 export function render(ctx) {
   const { store, go } = ctx;
+  const line = syncLine(ctx);
   return {
+    onSync: line.update,
     el: el(
       'div',
       { class: 'page' },
       header('音源', { onBack: () => go('home') }),
+      line.el,
       store.sets.map((set) => card(ctx, set)),
       el('button', { class: 'btn btn-block', type: 'button', onclick: () => go('import') }, el('span', { html: icons.plus, style: { display: 'grid' } }), '音源を追加'),
       el('p', { class: 'hint' }, '音源はこの端末の中だけに保存されます。書き出したファイルは、自分の学習のためだけに使ってください。'),

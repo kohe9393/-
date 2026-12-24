@@ -1,6 +1,7 @@
 import { el } from '../../../js/util.js';
 import { icons } from '../../../js/icons.js';
 import { openSheet } from '../../../js/ui.js';
+import { syncLine } from './sync.js';
 
 const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -29,13 +30,16 @@ export function render(ctx) {
       el('button', { class: 'head-action', type: 'button', onclick: helpSheet }, el('span', { class: 'k-q' }, '?'), '使い方'),
     ),
   );
+  const line = syncLine(ctx);
   if (!store.sets.length) {
     return {
+      onSync: line.update,
       el: el(
         'div',
         { class: 'page' },
         head,
         installHint(ctx),
+        line.el,
         el(
           'section',
           { class: 'card empty' },
@@ -70,11 +74,13 @@ export function render(ctx) {
     );
   const { goal } = store.settings;
   return {
+    onSync: line.update,
     el: el(
       'div',
       { class: 'page' },
       head,
       installHint(ctx),
+      line.el,
       el('section', { class: 'card card-pad', 'aria-label': '大問別の正答率' }, el('h2', { class: 'k-label' }, '大問別の正答率'), rows),
       el(
         'div',
