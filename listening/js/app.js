@@ -1,0 +1,62 @@
+// 画面の切り替えと起動処理
+
+import { toast } from '../../js/ui.js';
+import { el } from '../../js/util.js';
+import { Player } from './player.js';
+import { Store } from './store.js';
+import * as home from './views/home.js';
+import * as sources from './views/sources.js';
+import * as importer from './views/import.js';
+import * as mark from './views/mark.js';
+import * as items from './views/items.js';
+import * as solve from './views/solve.js';
+import * as dictation from './views/dictation.js';
+import * as listen from './views/listen.js';
+import * as weak from './views/weak.js';
+
+const VIEWS = { home, sources, import: importer, mark, items, solve, dictation, listen, weak };
+const viewRoot = document.getElementById('view');
+const player = new Player();
+player.onError = () => toast('音声を再生できませんでした。もう一度押してください');
+let store;
+let current = null;
+
+function go(name, params = {}) {
+  try {
+    current?.cleanup?.();
+  } catch {
+    /* 前の画面の後片付けに失敗しても進める */
+  }
+  player.stop();
+  const ctx = { store, player, go, params, refresh: () => go(name, params) };
+  const out = VIEWS[name].render(ctx);
+  current = { name, cleanup: out.cleanup };
+  document.documentElement.dataset.mode = name === 'home' ? 'browse' : 'study';
+  viewRoot.replaceChildren(out.el);
+  viewRoot.scrollTop = 0;
+}
+
+async function boot() {
+  try {
+    store = await Store.open();
+  } catch {
+    viewRoot.replaceChildren(
+      el('div', { class: 'page' }, el('div', { class: 'card empty' }, el('b', {}, 'データの保存場所を開けませんでした'), el('p', {}, 'プライベートブラウズでは使えないことがあります。ふつうのタブか、ホーム画面のアプリから開いてください。'))),
+    );
+    return;
+  }
+  store.onError = () => toast('端末に保存できませんでした。空き容量を確認してください');
+  // 容量が足りないときに、音声がブラウザに消されないように頼んでおく
+  navigator.storage?.persist?.().catch(() => {});
+  go('home');
+}
+
+boot();
+
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {
+      /* プレビュー環境などでは登録できないことがある */
+    });
+  });
+}

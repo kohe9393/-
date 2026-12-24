@@ -1,7 +1,7 @@
 // オフラインでも開けるようにするための Service Worker。
 // ファイルを変更したら CACHE の番号を上げると、次回起動時に新しい版へ入れ替わる。
 
-const CACHE = 'mekuru-v2';
+const CACHE = 'mekuru-v3';
 const FONT_CACHE = 'mekuru-fonts-v1';
 
 const ASSETS = [
@@ -49,7 +49,8 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== FONT_CACHE).map((k) => caches.delete(k))))
+      // 同じサイトにある「きくリスニング」（listening/）のキャッシュは消さない
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('mekuru-') && k !== CACHE && k !== FONT_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -74,6 +75,8 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (url.origin !== self.location.origin) return;
+  // リスニングのアプリは、自分の Service Worker（listening/sw.js）に任せる
+  if (url.href.startsWith(new URL('listening/', self.registration.scope).href)) return;
 
   // アプリ本体：キャッシュをすぐ返しつつ、裏で最新版に更新する
   event.respondWith(

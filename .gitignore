@@ -1,2 +1,7 @@
 node_modules/
 .DS_Store
+# 音源と過去問はリポジトリに入れない
+*.kiku
+*.mp3
+*.m4a
+*.wav
