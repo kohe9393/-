@@ -45,6 +45,13 @@ function go(name, params = {}) {
   document.documentElement.dataset.mode = name === 'home' ? 'browse' : 'study';
   viewRoot.replaceChildren(out.el);
   viewRoot.scrollTop = scrolls.get(place(name, params) || '') || 0;
+  freshen();
+}
+
+// 新しい版が届いたら、解いている途中や受け取り中でないときに読み直す
+let stale = false;
+function freshen() {
+  if (stale && LIVE.includes(current?.name) && !sync?.state.total && !document.querySelector('dialog[open]')) location.reload();
 }
 
 async function boot() {
@@ -77,9 +84,20 @@ async function boot() {
 boot();
 
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch(() => {
+  const sw = navigator.serviceWorker;
+  let had = !!sw.controller; // はじめて登録したときは、もう最新なので読み直さない
+  sw.addEventListener('controllerchange', () => {
+    stale = had;
+    had = true;
+    freshen();
+  });
+  window.addEventListener('load', async () => {
+    try {
+      const reg = await sw.register('sw.js');
+      // ホーム画面のアプリは閉じずに残っていることが多いので、戻ってきたときにも確かめる
+      document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update().catch(() => {}));
+    } catch {
       /* プレビュー環境などでは登録できないことがある */
-    });
+    }
   });
 }

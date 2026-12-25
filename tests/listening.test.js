@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { parseScript, splitSentences, summarize } from '../listening/js/script.js';
 import { canonical, grade, pickBlanks, sameWord, tokenize } from '../listening/js/dictation.js';
 import { isDue, missedWords, record } from '../listening/js/review.js';
@@ -247,6 +248,18 @@ test('Service Worker：リスニングの全ファイルをキャッシュし、
     }
   }
   assert.match(sw, /startsWith\('kiku-'\)/);
+  // ブラウザが覚えている古いファイルを、新しい版として保存しない
+  const on = {};
+  let saved;
+  const cache = { addAll: (list) => ((saved = list), Promise.resolve()) };
+  const Request = class {
+    constructor(url, init) {
+      Object.assign(this, { url }, init);
+    }
+  };
+  runInNewContext(sw, { self: { addEventListener: (type, fn) => (on[type] = fn), skipWaiting() {} }, caches: { open: () => ({ then: (fn) => Promise.resolve(fn(cache)) }) }, Request });
+  on.install({ waitUntil() {} });
+  assert.ok(saved.length > 30 && saved.every((r) => r.cache === 'reload'));
   assert.match(readFileSync(join(root, 'sw.js'), 'utf8'), /startsWith\('mekuru-'\)/);
 });
 
