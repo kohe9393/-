@@ -62,7 +62,7 @@ export function render(ctx) {
   function onTap() {
     if (at >= steps.length) {
       save();
-      go('items');
+      go('items', { setId: set.id });
       return;
     }
     const t = player.time - REACTION * rate;

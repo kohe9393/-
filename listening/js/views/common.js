@@ -23,6 +23,15 @@ export function header(title, { onBack, sub = '', right = null } = {}) {
   );
 }
 
+/** 問題の画面から戻る先。通しの結果から来たときは結果の同じ問題に、一覧から来たときはその一覧に戻る */
+export const backTo =
+  ({ go, params }, view) =>
+  () => {
+    if (params.exam) go('exam', { setId: params.setId, result: params.exam, at: params.itemId });
+    else if (view === 'items') go('items', params.from || { setId: params.setId });
+    else go(view);
+  };
+
 export const itemTitle = (item) => `第${item.part}問 ${item.label}`;
 
 /** 丸い再生ボタン。押すたびに再生と一時停止を切り替える */

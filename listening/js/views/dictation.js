@@ -2,7 +2,7 @@ import { el } from '../../../js/util.js';
 import { icons } from '../../../js/icons.js';
 import { segmented } from '../../../js/ui.js';
 import { LEVELS, grade, pickBlanks, tokenize } from '../dictation.js';
-import { header, itemTitle, loadAudio, playButton, rateButton } from './common.js';
+import { backTo, header, itemTitle, loadAudio, playButton, rateButton } from './common.js';
 
 /** params: { setId, itemId, only?: 文の番号 } か { review: true }（今日の復習） */
 export function render(ctx) {
@@ -14,7 +14,7 @@ export function render(ctx) {
     const item = set.items.find((it) => it.id === params.itemId);
     queue = (params.only != null ? [params.only] : item.sentences.map((_, n) => n)).map((n) => ({ set, item, n }));
   }
-  const back = () => go(params.review ? 'home' : params.only != null ? 'weak' : 'items');
+  const back = backTo(ctx, params.review ? 'home' : params.only != null ? 'weak' : 'items');
   let at = 0;
   let good = 0;
   const root = el('div', { class: 'page k-dict' });
@@ -138,13 +138,13 @@ export function render(ctx) {
   }
 
   function finish() {
-    const p = { setId: params.setId, itemId: params.itemId };
+    const p = { setId: params.setId, itemId: params.itemId, exam: params.exam, from: params.from };
     root.replaceChildren(
       header('おつかれさまでした', { onBack: back }),
       el('section', { class: 'card empty' }, el('b', { class: 'k-big num' }, `${good} / ${queue.length}文`), el('p', {}, '聞き取れました'), good < queue.length && el('p', {}, '残りの文は「苦手な文」に入り、明日もう一度出ます。')),
       ...(params.review || params.only != null
         ? [el('button', { class: 'btn btn-dark btn-block', type: 'button', onclick: () => go('home') }, 'ホームへ')]
-        : [el('button', { class: 'btn btn-primary btn-block', type: 'button', onclick: () => go('listen', p) }, '原稿を見ながら聞き直す'), el('button', { class: 'btn btn-block', type: 'button', onclick: () => go('items') }, '問題の一覧へ')]),
+        : [el('button', { class: 'btn btn-primary btn-block', type: 'button', onclick: () => go('listen', p) }, '原稿を見ながら聞き直す'), el('button', { class: 'btn btn-block', type: 'button', onclick: back }, params.exam ? '結果に戻る' : '問題の一覧へ')]),
     );
   }
 

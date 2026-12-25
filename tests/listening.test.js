@@ -7,6 +7,9 @@ import { canonical, grade, pickBlanks, sameWord, tokenize } from '../listening/j
 import { isDue, missedWords, record } from '../listening/js/review.js';
 import { buildPack, hasAnswers, isMarked, normalizeSet, questionGroups, readPack } from '../listening/js/pack.js';
 import { firstUnmarked, markSteps, setMark } from '../listening/js/marks.js';
+import { examItems, grade as gradeExam, locate, timeline } from '../listening/js/exam.js';
+import { byYear, daysToExam, examDay, titleOf } from '../listening/js/calendar.js';
+import { dayKey } from '../js/util.js';
 import { Sync, cleanRepo, defaultRepo, pending } from '../listening/js/sync.js';
 
 // 例文はすべてこのテストのために作ったもの（過去問の文は入れない）
@@ -245,4 +248,59 @@ test('Service Worker：リスニングの全ファイルをキャッシュし、
   }
   assert.match(sw, /startsWith\('kiku-'\)/);
   assert.match(readFileSync(join(root, 'sw.js'), 'utf8'), /startsWith\('mekuru-'\)/);
+});
+
+test('通しで解く：流れている問題の位置と、完答をふくむ配点', () => {
+  // 大問ごとの設問数だけをまねた、中身のない問題
+  const make = (counts) => {
+    let no = 0;
+    let t = 50;
+    return counts.flatMap((n, p) =>
+      Array.from({ length: n }, () => {
+        no += 1;
+        t += 30;
+        return { id: `q${no}`, part: p + 1, plays: p < 2 ? 2 : 1, label: `問${no}`, sentences: [{ en: 'a', start: t, end: t + 5 }], questions: [{ no, choices: ['a', 'b'], answer: 1 }] };
+      }),
+    );
+  };
+  const all = (items, wrong = []) => Object.fromEntries(items.map((it) => [it.id, [wrong.includes(it.questions[0].no) ? 2 : 1]]));
+
+  const old = make([6, 7, 6, 6, 0, 0]);
+  assert.deepEqual([gradeExam(old, all(old)).point, gradeExam(old, all(old)).full], [50, 50]);
+  assert.equal(gradeExam(old, all(old, [1, 25])).point, 46);
+
+  for (const counts of [[7, 4, 6, 9, 7, 4], [8, 3, 6, 9, 7, 4]]) {
+    const items = make(counts);
+    assert.deepEqual([gradeExam(items, all(items)).point, gradeExam(items, all(items)).full], [100, 100]);
+    assert.equal(gradeExam(items, all(items, [18])).point, 96, '問18〜21は全部正解で4点');
+    assert.equal(gradeExam(items, all(items, [18, 21])).point, 96);
+    assert.equal(gradeExam(items, all(items, [28])).point, 98, '問28・29は両方正解で2点');
+    assert.equal(gradeExam(items, all(items, [22])).point, 99);
+  }
+  assert.deepEqual(gradeExam(make([8, 3, 6, 9, 7, 4]), {}).parts.map((p) => p.full), [28, 12, 18, 12, 16, 14]);
+  assert.deepEqual(gradeExam(make([7, 4, 6, 9, 7, 4]), {}).parts.map((p) => p.full), [25, 16, 18, 12, 15, 14]);
+
+  const odd = make([2, 1, 0, 0, 0, 0]);
+  assert.deepEqual([gradeExam(odd, all(odd, [3])).ok, gradeExam(odd, all(odd)).full], [2, null], '知らない形式は正答数だけ');
+
+  const rows = timeline(odd);
+  assert.deepEqual(locate(rows, 10), { index: 0, now: false }, '最初の説明');
+  assert.deepEqual(locate(rows, 82), { index: 0, now: true });
+  assert.deepEqual(locate(rows, 108), { index: 1, now: true });
+  assert.equal(locate(rows, 1000).index, -1);
+  assert.deepEqual(examItems({ items: [odd[1], odd[0]] }).map((it) => it.id), ['q1', 'q2'], '流れる順');
+  assert.deepEqual(examItems({ items: [odd[0], { ...odd[1], sentences: [{ en: 'a' }] }] }), [], '位置が未記録なら出さない');
+});
+
+test('試験日と年度：1月13日以降の最初の土曜日、新しい年度から順に', () => {
+  const day = (y) => dayKey(examDay(y));
+  assert.deepEqual([2021, 2022, 2023, 2024, 2025, 2026, 2027].map(day), ['2021-01-16', '2022-01-15', '2023-01-14', '2024-01-13', '2025-01-18', '2026-01-17', '2027-01-16']);
+  assert.equal(daysToExam(new Date(2026, 11, 25, 23).getTime()), 22);
+  assert.equal(daysToExam(new Date(2027, 0, 16, 9).getTime()), 0);
+  assert.equal(daysToExam(new Date(2027, 0, 17).getTime()), 363, '終わったら翌年まで');
+
+  assert.deepEqual(titleOf({ name: '共通テスト 2025年度 本試' }), { title: '2025 本試', sub: '共通テスト', year: 2025 });
+  assert.deepEqual(titleOf({ name: '学校のテスト' }), { title: '学校のテスト', sub: '', year: 0 });
+  const names = ['学校のテスト', 'センター試験 2006年度 本試', '共通テスト 2026年度 追試', '共通テスト 2026年度 本試'];
+  assert.deepEqual(byYear(names.map((name) => ({ name }))).map((s) => titleOf(s).title), ['2026 本試', '2026 追試', '2006 本試', '学校のテスト']);
 });

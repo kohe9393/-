@@ -58,7 +58,7 @@ function card(ctx, set) {
     ),
     !hasAudio && fileDrop({ label: '音声を追加', accept: 'audio/*,.mp3,.m4a,.wav', onFile: onAudio }),
     hasAudio && !done && el('button', { class: 'btn btn-primary btn-block', type: 'button', onclick: () => go('mark', { setId: set.id }) }, marked ? '続きから位置を記録' : '文の位置を記録'),
-    hasAudio && done && el('button', { class: 'btn btn-dark btn-block', type: 'button', onclick: () => (store.setSetting('setId', set.id), go('items')) }, '問題を開く'),
+    hasAudio && done && el('button', { class: 'btn btn-dark btn-block', type: 'button', onclick: () => (store.setSetting('setId', set.id), go('items', { setId: set.id })) }, '問題を開く'),
   );
 }
 
