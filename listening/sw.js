@@ -1,8 +1,9 @@
 // オフラインでも開けるようにするための Service Worker（リスニング用）。
-// ファイルを変更したら CACHE の番号を上げると、次回起動時に新しい版へ入れ替わる。
+// ファイルを変更したら CACHE の番号を上げると、次に開いたときに新しい版へ入れ替わる。
 // 音声と学習記録は IndexedDB にあり、ここでは扱わない。
 
-const CACHE = 'kiku-v3';
+const CACHE = 'kiku-v4';
+const NO_RELOAD = ['kiku-v1', 'kiku-v2', 'kiku-v3']; // 新しい版が来ても、自分では読み直さない画面の版
 
 const ASSETS = [
   './',
@@ -46,16 +47,21 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // GitHub Pages のファイルはブラウザが10分間覚えている。それを写すと古い版のままになるので、必ず取り直す
+  const fresh = ASSETS.map((url) => new Request(url, { cache: 'reload' }));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(fresh)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
+    (async () => {
       // 同じサイトにある「めくる単語帳」のキャッシュは消さない
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('kiku-') && k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
+      const old = (await caches.keys()).filter((k) => k.startsWith('kiku-') && k !== CACHE);
+      await Promise.all(old.map((k) => caches.delete(k)));
+      await self.clients.claim();
+      if (!old.some((k) => NO_RELOAD.includes(k))) return;
+      for (const client of await self.clients.matchAll({ type: 'window' })) client.navigate(client.url).catch(() => {});
+    })(),
   );
 });
 
@@ -66,7 +72,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(request, { ignoreSearch: request.mode === 'navigate' });
-      const network = fetch(request)
+      const network = fetch(request.url, { cache: 'no-cache' })
         .then((res) => {
           if (res.ok) cache.put(request, res.clone());
           return res;
