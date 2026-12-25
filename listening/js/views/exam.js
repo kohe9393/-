@@ -2,13 +2,13 @@ import { el } from '../../../js/util.js';
 import { icons } from '../../../js/icons.js';
 import { confirmDialog, segmented } from '../../../js/ui.js';
 import { examItems, grade, locate, scoreText, timeline } from '../exam.js';
-import { clock, header, itemTitle, loadAudio } from './common.js';
-import { questionList } from './questions.js';
+import { clock, header, itemTitle, loadAudio, playIcon } from './common.js';
+import { figure, questionList } from './questions.js';
 
 const SAVE = 5; // 途中の記録を残す間隔（秒）
 
 /** 音声の長さの目安（分）。5分きざみで切り上げる */
-export const minutes = (items) => Math.ceil(timeline(items).at(-1).to / 300) * 5;
+const minutes = (items) => Math.ceil(timeline(items).at(-1).to / 300) * 5;
 
 /** params: { setId } で解く、{ setId, result: 'ng' | 'all', at? } で最後の結果を見る */
 export function render(ctx) {
@@ -17,13 +17,28 @@ export function render(ctx) {
   return ctx.params.result && ctx.store.exams(set).length ? result(ctx, set, items) : take(ctx, set, items);
 }
 
+/** 通しで解く入口。音声や位置がそろっていない音源では出さない */
+export function examCard({ store }, set, onclick) {
+  const items = examItems(set);
+  if (!items.length || !store.audioIds.has(set.id)) return null;
+  const count = items.reduce((n, it) => n + it.questions.length, 0);
+  const saved = store.running[set.id];
+  const last = store.exams(set).at(-1);
+  const { index } = saved ? locate(timeline(items), saved.t) : {};
+  const status = saved ? (index < 0 ? '採点待ち' : `${items[index].label}から再開`) : last && `前回 ${scoreText(grade(items, last.answers))}`;
+  return el(
+    'button',
+    { class: 'k-through', type: 'button', onclick },
+    el('span', { class: 'k-through-icon', html: playIcon }),
+    el('span', { class: 'row-main' }, el('b', {}, '通しで解く'), el('small', { class: 'num' }, [`約${minutes(items)}分・全${count}問`, status].filter(Boolean).join('　'))),
+  );
+}
+
 /** 大問が変わるところに見出しを入れる */
 const partHead = (items, item) => {
   const before = items[items.indexOf(item) - 1];
   return before?.part !== item.part && el('div', { class: 'section-head' }, el('h2', {}, `第${item.part}問`), el('span', { class: 'small muted' }, `${item.plays}回読み`));
 };
-
-const figure = (item) => [item.scene && el('p', { class: 'k-scene' }, item.scene), item.image && el('img', { class: 'k-img', src: item.image, alt: '問題の図' })];
 
 // ---- 解く ----
 
@@ -47,7 +62,7 @@ function take(ctx, set, items) {
       el(
         'div',
         { class: 'page' },
-        header('通しで解く', { onBack: () => go('items'), sub: set.name }),
+        header('通しで解く', { onBack: () => go('home'), sub: set.name }),
         el(
           'section',
           { class: 'card card-pad k-exam' },
@@ -119,7 +134,7 @@ function take(ctx, set, items) {
         ? ['続きから流す', 'btn-primary', () => player.resume()]
         : over
           ? [n < count ? `採点する（あと${count - n}問）` : '採点する', 'btn-dark', submit]
-          : [`${at.now ? 'いま' : '次は'} ${at.now ? items[at.index].label : itemTitle(items[at.index])}`, '', () => jump(at.index)];
+          : [at.now ? `いま流れているのは ${items[at.index].label}` : `次は ${itemTitle(items[at.index])}`, '', () => jump(at.index)];
       button.textContent = label;
       button.className = `btn btn-block ${tone}`;
       button.onclick = act;
@@ -194,7 +209,7 @@ function take(ctx, set, items) {
       el(
         'div',
         { class: 'k-screen' },
-        header('通しで解く', { onBack: () => go('items'), sub: set.name }),
+        header('通しで解く', { onBack: () => go('home'), sub: set.name }),
         scroll,
         el('div', { class: 'k-dock' }, el('div', { class: 'k-bar' }, bar), el('div', { class: 'k-times num' }, done, left), button),
       ),
@@ -238,7 +253,7 @@ function result(ctx, set, items) {
         skipped.length > 0 && el('p', { class: 'feedback-body' }, `${skipped.join('・')}は答えていません。`),
         item.explain && el('p', { class: 'feedback-body k-explain' }, item.explain),
       ),
-      el('div', { class: 'k-two' }, el('button', { class: 'btn', type: 'button', onclick: () => go('dictation', p) }, 'ディクテーション'), el('button', { class: 'btn', type: 'button', onclick: () => go('listen', p) }, '聞き直す')),
+      el('div', { class: 'k-two' }, el('button', { class: 'btn', type: 'button', onclick: () => go('dictation', p) }, 'ディクテーション'), el('button', { class: 'btn', type: 'button', onclick: () => go('listen', p) }, 'スクリプト')),
     );
   };
 
@@ -251,7 +266,7 @@ function result(ctx, set, items) {
   const el0 = el(
     'div',
     { class: 'page' },
-    header('通しの結果', { onBack: () => go('items'), sub: set.name }),
+    header('通しの結果', { onBack: () => go('home'), sub: set.name }),
     el(
       'section',
       { class: 'card card-pad k-exam' },

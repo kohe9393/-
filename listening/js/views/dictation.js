@@ -138,7 +138,7 @@ export function render(ctx) {
   }
 
   function finish() {
-    const p = { setId: params.setId, itemId: params.itemId, exam: params.exam };
+    const p = { setId: params.setId, itemId: params.itemId, exam: params.exam, from: params.from };
     root.replaceChildren(
       header('おつかれさまでした', { onBack: back }),
       el('section', { class: 'card empty' }, el('b', { class: 'k-big num' }, `${good} / ${queue.length}文`), el('p', {}, '聞き取れました'), good < queue.length && el('p', {}, '残りの文は「苦手な文」に入り、明日もう一度出ます。')),

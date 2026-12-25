@@ -1,12 +1,12 @@
 // 端末への保存（IndexedDB）。音声は大きいので別に置き、使うときだけ読み出す。
 
 import { dayKey, uid } from '../../js/util.js';
-import { hasAnswers, isMarked } from './pack.js';
+import { isMarked } from './pack.js';
 import { newSentence, record, isDue } from './review.js';
 
 const DB = 'kiku';
 const KINDS = ['attempts', 'sentences', 'exams']; // 音源ごとの記録。キーは「音源の id/…」
-export const DEFAULTS = { goal: 20, rate: 1, level: 'many', showScript: true, showJa: false, setId: '', hintClosed: false, sync: null };
+export const DEFAULTS = { goal: 20, rate: 1, solveRate: 1, level: 'many', showScript: true, showJa: false, setId: '', hintClosed: false, sync: null };
 
 const wait = (req) =>
   new Promise((resolve, reject) => {
@@ -234,9 +234,5 @@ export class Store {
         }
       return { part, ok, total };
     });
-  }
-
-  unsolved() {
-    return this.sets.flatMap((set) => set.items.filter((it) => hasAnswers(it) && this.canPlay(set, it) && !this.lastAttempt(set, it)));
   }
 }

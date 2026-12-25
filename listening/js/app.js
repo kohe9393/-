@@ -26,8 +26,13 @@ let current = null;
 
 // 自動取り込みで音源が増えたとき、描き直してよい画面（問題を解いている途中などは触らない）
 const LIVE = ['home', 'sources'];
+// 一覧の画面は、戻ってきたときに同じ場所から見られるようにする
+const LISTS = ['home', 'items'];
+const scrolls = new Map();
+const place = (name, params) => (LISTS.includes(name) ? `${name} ${params.setId || ''} ${params.part || ''}` : null);
 
 function go(name, params = {}) {
+  if (current) scrolls.set(place(current.name, current.params), viewRoot.scrollTop);
   try {
     current?.cleanup?.();
   } catch {
@@ -39,7 +44,7 @@ function go(name, params = {}) {
   current = { name, params, cleanup: out.cleanup, onSync: out.onSync };
   document.documentElement.dataset.mode = name === 'home' ? 'browse' : 'study';
   viewRoot.replaceChildren(out.el);
-  viewRoot.scrollTop = 0;
+  viewRoot.scrollTop = scrolls.get(place(name, params) || '') || 0;
 }
 
 async function boot() {

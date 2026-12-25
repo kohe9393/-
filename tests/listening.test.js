@@ -8,6 +8,8 @@ import { isDue, missedWords, record } from '../listening/js/review.js';
 import { buildPack, hasAnswers, isMarked, normalizeSet, questionGroups, readPack } from '../listening/js/pack.js';
 import { firstUnmarked, markSteps, setMark } from '../listening/js/marks.js';
 import { examItems, grade as gradeExam, locate, timeline } from '../listening/js/exam.js';
+import { byYear, daysToExam, examDay, titleOf } from '../listening/js/calendar.js';
+import { dayKey } from '../js/util.js';
 import { Sync, cleanRepo, defaultRepo, pending } from '../listening/js/sync.js';
 
 // 例文はすべてこのテストのために作ったもの（過去問の文は入れない）
@@ -288,4 +290,17 @@ test('通しで解く：流れている問題の位置と、完答をふくむ�
   assert.equal(locate(rows, 1000).index, -1);
   assert.deepEqual(examItems({ items: [odd[1], odd[0]] }).map((it) => it.id), ['q1', 'q2'], '流れる順');
   assert.deepEqual(examItems({ items: [odd[0], { ...odd[1], sentences: [{ en: 'a' }] }] }), [], '位置が未記録なら出さない');
+});
+
+test('試験日と年度：1月13日以降の最初の土曜日、新しい年度から順に', () => {
+  const day = (y) => dayKey(examDay(y));
+  assert.deepEqual([2021, 2022, 2023, 2024, 2025, 2026, 2027].map(day), ['2021-01-16', '2022-01-15', '2023-01-14', '2024-01-13', '2025-01-18', '2026-01-17', '2027-01-16']);
+  assert.equal(daysToExam(new Date(2026, 11, 25, 23).getTime()), 22);
+  assert.equal(daysToExam(new Date(2027, 0, 16, 9).getTime()), 0);
+  assert.equal(daysToExam(new Date(2027, 0, 17).getTime()), 363, '終わったら翌年まで');
+
+  assert.deepEqual(titleOf({ name: '共通テスト 2025年度 本試' }), { title: '2025 本試', sub: '共通テスト', year: 2025 });
+  assert.deepEqual(titleOf({ name: '学校のテスト' }), { title: '学校のテスト', sub: '', year: 0 });
+  const names = ['学校のテスト', 'センター試験 2006年度 本試', '共通テスト 2026年度 追試', '共通テスト 2026年度 本試'];
+  assert.deepEqual(byYear(names.map((name) => ({ name }))).map((s) => titleOf(s).title), ['2026 本試', '2026 追試', '2006 本試', '学校のテスト']);
 });
