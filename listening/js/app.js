@@ -11,11 +11,12 @@ import * as importer from './views/import.js';
 import * as mark from './views/mark.js';
 import * as items from './views/items.js';
 import * as solve from './views/solve.js';
+import * as exam from './views/exam.js';
 import * as dictation from './views/dictation.js';
 import * as listen from './views/listen.js';
 import * as weak from './views/weak.js';
 
-const VIEWS = { home, sources, import: importer, mark, items, solve, dictation, listen, weak };
+const VIEWS = { home, sources, import: importer, mark, items, solve, exam, dictation, listen, weak };
 const viewRoot = document.getElementById('view');
 const player = new Player();
 player.onError = () => toast('音声を再生できませんでした。もう一度押してください');

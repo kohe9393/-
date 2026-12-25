@@ -5,6 +5,7 @@ import { hasAnswers, isMarked } from './pack.js';
 import { newSentence, record, isDue } from './review.js';
 
 const DB = 'kiku';
+const KINDS = ['attempts', 'sentences', 'exams']; // 音源ごとの記録。キーは「音源の id/…」
 export const DEFAULTS = { goal: 20, rate: 1, level: 'many', showScript: true, showJa: false, setId: '', hintClosed: false, sync: null };
 
 const wait = (req) =>
@@ -26,7 +27,9 @@ export class Store {
     this.db = db;
     this.sets = [];
     this.audioIds = new Set();
-    this.progress = { attempts: {}, sentences: {}, daily: {} };
+    this.progress = { attempts: {}, sentences: {}, exams: {}, daily: {} };
+    /** 通しで解いている途中の記録。{ 音源の id: { t, answers } } */
+    this.running = {};
     this.settings = { ...DEFAULTS };
     this.onError = () => {};
   }
@@ -34,16 +37,18 @@ export class Store {
   static async open() {
     const store = new Store(await openDb());
     const tx = store.db.transaction(['sets', 'audio', 'kv']);
-    const [sets, audioIds, progress, settings] = await Promise.all([
+    const [sets, audioIds, progress, settings, running] = await Promise.all([
       wait(tx.objectStore('sets').getAll()),
       wait(tx.objectStore('audio').getAllKeys()),
       wait(tx.objectStore('kv').get('progress')),
       wait(tx.objectStore('kv').get('settings')),
+      wait(tx.objectStore('kv').get('running')),
     ]);
     store.sets = sets.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     store.audioIds = new Set(audioIds);
     Object.assign(store.progress, progress);
     Object.assign(store.settings, settings);
+    Object.assign(store.running, running);
     return store;
   }
 
@@ -89,13 +94,16 @@ export class Store {
   async removeSet(id) {
     const mine = (key) => key.startsWith(`${id}/`);
     const strip = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => !mine(k)));
-    const progress = { ...this.progress, attempts: strip(this.progress.attempts), sentences: strip(this.progress.sentences) };
+    const progress = { ...this.progress, ...Object.fromEntries(KINDS.map((k) => [k, strip(this.progress[k])])) };
+    const { [id]: _, ...running } = this.running;
     await this.write(['sets', 'audio', 'kv'], (tx) => {
       tx.objectStore('sets').delete(id);
       tx.objectStore('audio').delete(id);
       tx.objectStore('kv').put(progress, 'progress');
+      tx.objectStore('kv').put(running, 'running');
     });
     this.progress = progress;
+    this.running = running;
     this.sets = this.sets.filter((s) => s.id !== id);
     this.audioIds.delete(id);
   }
@@ -107,13 +115,13 @@ export class Store {
   /** この音源の学習記録（書き出し用） */
   progressOf(id) {
     const pick = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => k.startsWith(`${id}/`)).map(([k, v]) => [k.slice(id.length + 1), v]));
-    return { attempts: pick(this.progress.attempts), sentences: pick(this.progress.sentences) };
+    return Object.fromEntries(KINDS.map((k) => [k, pick(this.progress[k])]));
   }
 
   /** 端末にまだ記録がない問題・文だけ、書き出したファイルの記録で補う */
   mergeProgress(id, extra) {
     if (!extra || typeof extra !== 'object') return;
-    for (const kind of ['attempts', 'sentences'])
+    for (const kind of KINDS)
       for (const [k, v] of Object.entries(extra[kind] || {})) {
         if (v && typeof v === 'object') this.progress[kind][`${id}/${k}`] ??= v;
       }
@@ -131,12 +139,36 @@ export class Store {
     this.write(['kv'], (tx) => tx.objectStore('kv').put(this.settings, 'settings')).catch(() => {});
   }
 
-  addAttempt(set, item, answers) {
+  #attempt(set, item, answers) {
     const ok = item.questions.map((q, i) => (answers[i] === q.answer ? 1 : 0));
     const key = `${set.id}/${item.id}`;
     this.progress.attempts[key] = [...(this.progress.attempts[key] || []), { t: Date.now(), answers, ok }].slice(-20);
+  }
+
+  addAttempt(set, item, answers) {
+    this.#attempt(set, item, answers);
     this.saveProgress();
-    return ok;
+  }
+
+  /** 通しで解いている途中の記録。state が null なら消す */
+  saveRunning(id, state) {
+    if (state) this.running[id] = state;
+    else delete this.running[id];
+    this.write(['kv'], (tx) => tx.objectStore('kv').put(this.running, 'running')).catch(() => {});
+  }
+
+  /** 通しの採点。1題ごとの記録（正答率・一覧の印）にも同じ答えを残す */
+  addExam(set, items, answers) {
+    for (const item of items) this.#attempt(set, item, answers[item.id]);
+    const key = `${set.id}/exam`;
+    this.progress.exams[key] = [...(this.progress.exams[key] || []), { t: Date.now(), answers }].slice(-10);
+    this.saveProgress();
+    this.saveRunning(set.id, null);
+  }
+
+  /** 通しで解いた記録（古い順） */
+  exams(set) {
+    return this.progress.exams[`${set.id}/exam`] || [];
   }
 
   lastAttempt(set, item) {

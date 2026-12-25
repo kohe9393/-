@@ -1,8 +1,10 @@
 import { el } from '../../../js/util.js';
 import { icons } from '../../../js/icons.js';
 import { openSheet } from '../../../js/ui.js';
+import { examItems, grade, locate, scoreText, timeline } from '../exam.js';
 import { hasAnswers, isMarked } from '../pack.js';
-import { header, itemTitle, ready } from './common.js';
+import { header, itemTitle, playIcon, ready } from './common.js';
+import { minutes } from './exam.js';
 
 export function render(ctx) {
   const { store, go } = ctx;
@@ -41,6 +43,7 @@ export function render(ctx) {
           store.sets.map((s) => el('option', { value: s.id, selected: s === set }, s.name)),
         ),
       store.sets.length === 1 && el('p', { class: 'hint' }, set.name),
+      examCard(ctx, set),
       parts.map((p) =>
         el(
           'section',
@@ -51,6 +54,24 @@ export function render(ctx) {
       ),
     ),
   };
+}
+
+/** 通しで解く入口。音声や位置がそろっていない音源では出さない */
+function examCard({ store, go }, set) {
+  const items = examItems(set);
+  if (!items.length || !store.audioIds.has(set.id)) return null;
+  const count = items.reduce((n, it) => n + it.questions.length, 0);
+  const saved = store.running[set.id];
+  const last = store.exams(set).at(-1);
+  const { index } = saved ? locate(timeline(items), saved.t) : {};
+  const status = saved ? (index < 0 ? '採点待ち' : `${items[index].label}から再開`) : last ? scoreText(grade(items, last.answers)) : '未挑戦';
+  return el(
+    'button',
+    { class: 'k-through', type: 'button', onclick: () => go('exam', { setId: set.id }) },
+    el('span', { class: 'k-through-icon', html: playIcon }),
+    el('span', { class: 'row-main' }, el('b', {}, '通しで解く'), el('small', {}, `本番と同じ流れで 約${minutes(items)}分・全${count}問`)),
+    el('span', { class: 'k-through-side num' }, status),
+  );
 }
 
 function open(ctx, set, item) {

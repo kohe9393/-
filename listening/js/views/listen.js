@@ -2,7 +2,7 @@ import { el } from '../../../js/util.js';
 import { icons } from '../../../js/icons.js';
 import { openSheet, segmented, toast } from '../../../js/ui.js';
 import { itemRange } from '../pack.js';
-import { RATES, clock, header, itemTitle, loadAudio, playButton } from './common.js';
+import { RATES, backTo, clock, header, itemTitle, loadAudio, playButton } from './common.js';
 import { tokenize, plain } from '../dictation.js';
 
 /** 聞き直し。playlist なら、位置を記録した問題を続けて流す（聞き流し） */
@@ -10,7 +10,7 @@ export function render(ctx) {
   const { store, player, go, params } = ctx;
   const set = params.setId ? store.set(params.setId) : store.current;
   const items = params.playlist ? set.items.filter((it) => store.canPlay(set, it)) : set.items.filter((it) => it.id === params.itemId);
-  const back = () => go(params.playlist ? 'home' : 'items');
+  const back = backTo(ctx, params.playlist ? 'home' : 'items');
   if (!items.length) {
     return {
       el: el(

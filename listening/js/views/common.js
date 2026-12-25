@@ -23,6 +23,9 @@ export function header(title, { onBack, sub = '', right = null } = {}) {
   );
 }
 
+/** 問題の画面から戻る先。通しの結果から来たときは、結果の同じ問題に戻る */
+export const backTo = ({ go, params }, view) => () => (params.exam ? go('exam', { setId: params.setId, result: params.exam, at: params.itemId }) : go(view));
+
 export const itemTitle = (item) => `第${item.part}問 ${item.label}`;
 
 /** 丸い再生ボタン。押すたびに再生と一時停止を切り替える */

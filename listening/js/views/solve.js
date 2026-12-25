@@ -1,7 +1,8 @@
 import { el } from '../../../js/util.js';
 import { icons } from '../../../js/icons.js';
-import { itemRange, questionGroups } from '../pack.js';
+import { itemRange } from '../pack.js';
 import { header, itemTitle, loadAudio } from './common.js';
+import { questionList } from './questions.js';
 
 const GAP = 3; // 1回目と2回目の間（秒）
 
@@ -20,7 +21,7 @@ export function render(ctx) {
   const note = el('small', {});
   const start = el('button', { class: 'btn btn-primary btn-block', type: 'button', onclick: begin }, '音声を流す');
   const panel = el('section', { class: 'card card-pad k-exam' }, el('span', { class: 'k-exam-icon', html: icons.speaker }), state, note, el('div', { class: 'k-bar' }, bar), start);
-  const body = el('div', { class: 'section k-qs' });
+  const list = questionList(item, answers, paintFoot);
   const foot = el('div', { class: 'section' });
 
   const off = player.onTick((t) => {
@@ -58,74 +59,6 @@ export function render(ctx) {
     panel.hidden = phase === 'done';
   }
 
-  function choose(i, value, group) {
-    if (phase === 'done') return;
-    // 並べ替えでは、同じ番号を2か所に入れられない
-    if (group.order) group.questions.forEach((q) => {
-      const j = item.questions.indexOf(q);
-      if (answers[j] === value) answers[j] = null;
-    });
-    answers[i] = value;
-    paintBody();
-    paintFoot();
-  }
-
-  const mark = (q, n, i) => {
-    if (phase !== 'done') return answers[i] === n ? ' is-picked' : '';
-    if (q.answer === n) return ' is-correct';
-    return answers[i] === n ? ' is-wrong' : '';
-  };
-
-  function single(q, group) {
-    const i = item.questions.indexOf(q);
-    const plain = q.choices.every((c) => !c);
-    return el(
-      'section',
-      { class: 'section' },
-      el('h2', { class: 'k-prompt' }, el('span', { class: 'num' }, `問${q.no}`), q.prompt || (item.part === 2 ? '（問いは音声で流れます）' : '')),
-      q.image && el('img', { class: 'k-img', src: q.image, alt: `問${q.no}の図` }),
-      el(
-        'div',
-        { class: plain ? 'k-nums' : 'section' },
-        q.choices.map((c, k) =>
-          el(
-            'button',
-            { class: `${plain ? 'k-num' : 'opt'}${mark(q, k + 1, i)}`, type: 'button', 'aria-pressed': String(answers[i] === k + 1), disabled: phase === 'done', onclick: () => choose(i, k + 1, group) },
-            plain ? k + 1 : [el('span', { class: 'opt-key num' }, k + 1), el('span', { class: 'opt-text' }, c)],
-          ),
-        ),
-      ),
-    );
-  }
-
-  function table(group) {
-    const { choices } = group.questions[0];
-    return el(
-      'section',
-      { class: 'section' },
-      group.questions[0].image && el('img', { class: 'k-img', src: group.questions[0].image, alt: '図' }),
-      choices.some(Boolean) && el('ol', { class: 'k-shared card' }, choices.map((c) => el('li', {}, c))),
-      group.order && el('p', { class: 'hint' }, '行う順番に、番号を1つずつ選びます。'),
-      group.questions.map((q) => {
-        const i = item.questions.indexOf(q);
-        return el(
-          'div',
-          { class: 'k-qrow card' },
-          el('p', {}, el('b', { class: 'num' }, `問${q.no}`), q.prompt),
-          el(
-            'div',
-            { class: 'k-nums', role: 'group', 'aria-label': `問${q.no}` },
-            choices.map((c, k) => el('button', { class: `k-num${mark(q, k + 1, i)}`, type: 'button', 'aria-pressed': String(answers[i] === k + 1), 'aria-label': `${k + 1} ${c}`, disabled: phase === 'done', onclick: () => choose(i, k + 1, group) }, k + 1)),
-          ),
-        );
-      }),
-    );
-  }
-
-  function paintBody() {
-    body.replaceChildren(...questionGroups(item.questions).map((g) => (g.key ? table(g) : single(g.questions[0], g))));
-  }
-
   function paintFoot() {
     if (phase !== 'done') {
       const left = answers.filter((a) => a == null).length;
@@ -152,17 +85,16 @@ export function render(ctx) {
     player.stop();
     phase = 'done';
     store.addAttempt(set, item, answers);
+    list.finish();
     paintPanel();
-    paintBody();
     paintFoot();
     foot.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   paintPanel();
-  paintBody();
   paintFoot();
   return {
-    el: el('div', { class: 'page' }, header(itemTitle(item), { onBack: () => go('items'), right: `${item.plays}回読み` }), item.scene && el('p', { class: 'k-scene' }, item.scene), panel, item.image && el('img', { class: 'k-img', src: item.image, alt: '問題の図' }), body, foot),
+    el: el('div', { class: 'page' }, header(itemTitle(item), { onBack: () => go('items'), right: `${item.plays}回読み` }), item.scene && el('p', { class: 'k-scene' }, item.scene), panel, item.image && el('img', { class: 'k-img', src: item.image, alt: '問題の図' }), list.el, foot),
     cleanup: off,
   };
 }

@@ -567,3 +567,77 @@ mark.is-ok {
   margin-left: 6px;
   color: var(--ng);
 }
+
+/* 通しで解く */
+.k-through {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 16px 18px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  text-align: left;
+}
+
+.k-through b {
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.k-through small {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.k-through-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--accent);
+}
+
+.k-through-icon svg {
+  width: 26px;
+  height: 26px;
+}
+
+.k-through-side {
+  flex: none;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.k-fill {
+  height: 100%;
+}
+
+.k-paper,
+.k-block {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.k-paper {
+  gap: 40px;
+}
+
+.k-block {
+  scroll-margin-top: 8px;
+}
+
+.k-notes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 38px;
+  font-size: 14px;
+  color: var(--ink-2);
+}
